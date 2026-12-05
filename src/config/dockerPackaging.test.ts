@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { ROOT_DIR } from '../server/workspacePaths';
@@ -20,17 +20,14 @@ describe('Docker packaging', () => {
     expect(dockerfile).not.toMatch(/COPY\s+docs\s/);
   });
 
-  test('compose builds the agent locally by default and pulls from GHCR in CI', () => {
+  test('compose builds the agent locally by default and can run the published image', () => {
     const compose = readFileSync(path.join(ROOT_DIR, 'compose.yml'), 'utf8');
-    const workflow = readFileSync(
-      path.join(ROOT_DIR, '.github', 'workflows', 'deploy.yml'),
-      'utf8',
-    );
 
     expect(compose).toMatch(/image:\s+\$\{IMAGE_NAME:-ghcr\.io\/archie0732\/healthy-diet-ai-agent:main\}/);
+    // Deployment is manual: the host sets AGENT_PULL_POLICY=always to run the
+    // published image instead of building from source.
     expect(compose).toMatch(/pull_policy:\s+\$\{AGENT_PULL_POLICY:-build\}/);
     expect(compose).toMatch(/\n\s+build:\s+\.\s*\n/);
-    expect(workflow).toMatch(/AGENT_PULL_POLICY:\s+always/);
   });
 
   test('env example documents the deployment image override', () => {
@@ -42,12 +39,30 @@ describe('Docker packaging', () => {
     );
   });
 
-  test('deploy workflow targets a Windows self-hosted runner', () => {
-    const workflowPath = path.join(ROOT_DIR, '.github', 'workflows', 'deploy.yml');
-    const workflow = readFileSync(workflowPath, 'utf8');
+  test('publish workflow pushes a tested image to GHCR', () => {
+    const workflow = readFileSync(
+      path.join(ROOT_DIR, '.github', 'workflows', 'publish.yml'),
+      'utf8',
+    );
 
-    expect(workflow).toMatch(/-\s+self-hosted\s*\n\s*-\s+windows/i);
-    expect(workflow).not.toMatch(/-\s+linux/i);
-    expect(workflow).toMatch(/shell:\s+pwsh/i);
+    expect(workflow).toMatch(/run:\s+bun run test/);
+    expect(workflow).toMatch(/needs:\s+test/);
+    expect(workflow).toMatch(/REGISTRY:\s+ghcr\.io/);
+    expect(workflow).toMatch(/push:\s+true/);
+  });
+
+  test('no workflow runs on a self-hosted runner', () => {
+    const workflowsDir = path.join(ROOT_DIR, '.github', 'workflows');
+    const workflows = readdirSync(workflowsDir).filter((file) => file.endsWith('.yml'));
+
+    expect(workflows.length).toBeGreaterThan(0);
+
+    // This repository is public, so a job on a machine we own could be reached
+    // by a fork's pull request. Deployment happens by hand on the host instead.
+    const onOwnHardware = workflows.filter((file) =>
+      /self-hosted/i.test(readFileSync(path.join(workflowsDir, file), 'utf8')),
+    );
+
+    expect(onOwnHardware).toEqual([]);
   });
 });
