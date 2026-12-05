@@ -25,13 +25,6 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Run test suite
-        # agent_skills/summarizer_tools.ts calls createClient() at module load,
-        # which throws when SUPABASE_URL is empty and takes down every test file
-        # that imports it. CI has no .env, so pass placeholders: nothing here
-        # reaches Supabase.
-        env:
-          SUPABASE_URL: https://placeholder.supabase.co
-          SUPABASE_SERVICE_KEY: placeholder-service-key
         run: bun run test
 
   docker:
