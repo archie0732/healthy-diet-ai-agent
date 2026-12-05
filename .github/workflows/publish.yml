@@ -1,4 +1,4 @@
-name: Deploy
+name: Build & Publish
 
 on:
   push:
@@ -11,13 +11,12 @@ permissions:
   packages: write
 
 concurrency:
-  group: deploy-main
+  group: publish-main
   cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
-  DEPLOY_PATH: ${{ vars.DEPLOY_PATH || 'D:\services\healthy-diet-ai-agent' }}
 
 jobs:
   test:
@@ -45,8 +44,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    outputs:
-      image_ref: ${{ steps.image.outputs.image_ref }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -75,77 +72,3 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-
-      - name: Record deployment image
-        id: image
-        shell: bash
-        run: echo "image_ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:main" >> "$GITHUB_OUTPUT"
-
-  deploy:
-    needs: build
-    runs-on:
-      - self-hosted
-      - windows
-    permissions:
-      contents: read
-      packages: read
-    environment:
-      name: production
-    steps:
-      - name: Prepare deployment directory
-        shell: pwsh
-        env:
-          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path -LiteralPath $env:DEPLOY_PATH)) {
-            New-Item -ItemType Directory -Path $env:DEPLOY_PATH | Out-Null
-          }
-
-          if (-not (Test-Path -LiteralPath (Join-Path $env:DEPLOY_PATH '.git'))) {
-            git -c "http.extraheader=AUTHORIZATION: bearer $env:GH_TOKEN" clone $env:REPO_URL $env:DEPLOY_PATH
-          }
-
-      - name: Sync repository into deployment directory
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          git -C $env:DEPLOY_PATH -c "http.extraheader=AUTHORIZATION: bearer $env:GH_TOKEN" fetch origin main
-          git -C $env:DEPLOY_PATH checkout main
-          git -C $env:DEPLOY_PATH reset --hard origin/main
-
-      - name: Log in to GHCR
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:GH_TOKEN | docker login ${{ env.REGISTRY }} -u "${{ github.actor }}" --password-stdin
-
-      - name: Verify production env file exists
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $envFile = Join-Path $env:DEPLOY_PATH '.env'
-          if (-not (Test-Path -LiteralPath $envFile)) {
-            Write-Error "Missing $envFile. Create it from .env.example on the host before deploying."
-          }
-          $apiEnvFile = Join-Path $env:DEPLOY_PATH 'services\api\.env'
-          if (-not (Test-Path -LiteralPath $apiEnvFile)) {
-            Write-Error "Missing $apiEnvFile. Create it from services\api\.env.example on the host before deploying."
-          }
-
-      - name: Pull and restart the service
-        shell: pwsh
-        env:
-          IMAGE_NAME: ${{ needs.build.outputs.image_ref }}
-          AGENT_PULL_POLICY: always
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $composeFile = Join-Path $env:DEPLOY_PATH 'compose.yml'
-          docker compose -f $composeFile --project-directory $env:DEPLOY_PATH pull healthy-diet-ai-agent
-          docker compose -f $composeFile --project-directory $env:DEPLOY_PATH up -d
-          docker image prune -f
