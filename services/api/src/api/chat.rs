@@ -9,14 +9,15 @@ use serde::{Deserialize, Serialize};
 use std::env;
 use std::{convert::Infallible, time::Duration};
 use tracing::error;
-use uuid::Uuid;
 
 use crate::{api::model::ErrorResponse, model::ENVKey, utils::jwt::AuthUser};
 
 #[derive(Deserialize)]
 pub struct AgentChatRequest {
     pub message: String,
-    pub room_id: Option<Uuid>,
+    /// Legacy alias for `thread_id`. Room ids are free-form strings (see chat_room.rs),
+    /// so this must not be typed as `Uuid` or non-UUID ids reject the whole body with 422.
+    pub room_id: Option<String>,
     pub thread_id: Option<String>,
     pub is_new_conversation: Option<bool>,
     pub user_context: Option<serde_json::Value>,
@@ -133,11 +134,13 @@ fn resolve_thread_context(
         }
     }
 
-    if let Some(room_id) = request.room_id {
-        return Ok(ResolvedThreadContext {
-            thread_id: room_id.to_string(),
-            is_new_conversation: request.is_new_conversation.unwrap_or(false),
-        });
+    if let Some(room_id) = request.room_id.as_deref().map(str::trim) {
+        if !room_id.is_empty() {
+            return Ok(ResolvedThreadContext {
+                thread_id: room_id.to_string(),
+                is_new_conversation: request.is_new_conversation.unwrap_or(false),
+            });
+        }
     }
 
     Err((
@@ -374,7 +377,7 @@ mod tests {
         let room_id = Uuid::new_v4();
         let request = AgentChatRequest {
             message: "hello".to_string(),
-            room_id: Some(room_id),
+            room_id: Some(room_id.to_string()),
             thread_id: None,
             is_new_conversation: None,
             user_context: None,
@@ -386,6 +389,24 @@ mod tests {
 
         assert_eq!(resolved.thread_id, room_id.to_string());
         assert!(!resolved.is_new_conversation);
+    }
+
+    #[test]
+    fn chat_request_accepts_non_uuid_room_id() {
+        // Exact shape the web client sends; a non-UUID room_id used to fail with 422.
+        let request: AgentChatRequest = serde_json::from_value(json!({
+            "message": "test",
+            "room_id": "debug-thread-001",
+            "image": null,
+            "is_new_conversation": false,
+            "model_source": "google",
+            "user_context": { "gender": "Male", "height": 160, "weight": 84 },
+            "thread_id": "debug-thread-001"
+        }))
+        .expect("non-UUID room_id must deserialize");
+
+        let resolved = resolve_thread_context(&request).expect("thread context should resolve");
+        assert_eq!(resolved.thread_id, "debug-thread-001");
     }
 
     #[test]
