@@ -4,7 +4,11 @@ import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SERVICE_KEY || '';
-const supabase = createClient(supabaseUrl, supabaseKey);
+// createClient throws when either value is empty, which would take down every
+// module that imports this one. Build it only when it is configured, the same
+// way db_tools.ts and src/server/supabaseRuntime.ts do.
+const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
+const supabase = isSupabaseConfigured ? createClient(supabaseUrl, supabaseKey) : null;
 
 type CompressableRow = {
   id: string;
@@ -32,6 +36,10 @@ const toSummaryLine = (row: CompressableRow): string => {
 export const compressChatHistoryTool = tool(
   async ({ room_id, keep_recent = 8, max_source_rows = 30, dry_run = false }) => {
     try {
+      if (!supabase) {
+        return '⚠️ Supabase 尚未設定，缺少 SUPABASE_URL 或 SUPABASE_SERVICE_KEY。';
+      }
+
       const summaryColumnEnabled = process.env.ENABLE_SUMMARY_COLUMN === 'true';
       if (!summaryColumnEnabled) {
         return '⚠️ ENABLE_SUMMARY_COLUMN 未開啟，已停止壓縮。';

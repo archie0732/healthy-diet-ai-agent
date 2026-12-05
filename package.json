@@ -4,7 +4,8 @@
     "dev": "bun ./src",
     "start": "bun ./src",
     "cli": "bun ./src/cli.ts",
-    "sync:mohw": "bun scripts/sync-mohw-clarifications.ts"
+    "sync:mohw": "bun scripts/sync-mohw-clarifications.ts",
+    "test": "bun test src tests experiments/version_aware_rag/tests"
   },
   "dependencies": {
     "@langchain/core": "^1.2.1",

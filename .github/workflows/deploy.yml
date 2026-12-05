@@ -35,7 +35,9 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Run test suite
-        run: bun test
+        # `bun run test` (not `bun test`) so the package script's path filters
+        # apply: experiments/.../scripts holds *_test.ts guards that throw by design.
+        run: bun run test
 
   build:
     needs: test
@@ -94,6 +96,7 @@ jobs:
         shell: pwsh
         env:
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path -LiteralPath $env:DEPLOY_PATH)) {
@@ -101,20 +104,26 @@ jobs:
           }
 
           if (-not (Test-Path -LiteralPath (Join-Path $env:DEPLOY_PATH '.git'))) {
-            git -c "http.extraheader=AUTHORIZATION: bearer ${{ secrets.GITHUB_TOKEN }}" clone $env:REPO_URL $env:DEPLOY_PATH
-          fi
+            git -c "http.extraheader=AUTHORIZATION: bearer $env:GH_TOKEN" clone $env:REPO_URL $env:DEPLOY_PATH
+          }
 
       - name: Sync repository into deployment directory
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
-          git -C $env:DEPLOY_PATH -c "http.extraheader=AUTHORIZATION: bearer ${{ secrets.GITHUB_TOKEN }}" fetch origin main
+          git -C $env:DEPLOY_PATH -c "http.extraheader=AUTHORIZATION: bearer $env:GH_TOKEN" fetch origin main
           git -C $env:DEPLOY_PATH checkout main
           git -C $env:DEPLOY_PATH reset --hard origin/main
 
       - name: Log in to GHCR
         shell: pwsh
-        run: ${{ secrets.GITHUB_TOKEN }} | docker login ${{ env.REGISTRY }} -u "${{ github.actor }}" --password-stdin
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:GH_TOKEN | docker login ${{ env.REGISTRY }} -u "${{ github.actor }}" --password-stdin
 
       - name: Verify production env file exists
         shell: pwsh
@@ -137,6 +146,6 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $composeFile = Join-Path $env:DEPLOY_PATH 'compose.yml'
-          docker compose -f $composeFile --project-directory $env:DEPLOY_PATH pull
+          docker compose -f $composeFile --project-directory $env:DEPLOY_PATH pull healthy-diet-ai-agent
           docker compose -f $composeFile --project-directory $env:DEPLOY_PATH up -d
           docker image prune -f
