@@ -1,4 +1,5 @@
 import { resolveStorageBackend } from '../server/httpRuntime';
+import { createFlooStorage } from './floo/adapter';
 import { createSqliteStorage } from './sqlite/adapter';
 import { createSupabaseStorage } from './supabase/adapter';
 import type { AppStorage } from './types';
@@ -10,6 +11,9 @@ const resolveSqliteDbPath = (): string =>
 
 export const createStorage = async (): Promise<AppStorage> => {
   const backend = resolveStorageBackend();
+  if (backend === 'floo') {
+    return createFlooStorage();
+  }
   if (backend === 'supabase') {
     return createSupabaseStorage();
   }

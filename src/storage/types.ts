@@ -1,4 +1,4 @@
-export type StorageBackend = 'sqlite' | 'supabase';
+export type StorageBackend = 'sqlite' | 'supabase' | 'floo';
 
 export type ChatHistoryInsertInput = {
   roomId: string;
